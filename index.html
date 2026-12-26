@@ -602,6 +602,16 @@
         flex-shrink: 0;
       }
 
+      /* Layers switched off with CONFIG.SHOW_RESERVE_LAYERS */
+      .layer-toggle-item.layer-disabled .layer-toggle-label {
+        text-decoration: line-through;
+        cursor: not-allowed;
+      }
+
+      .layer-toggle-item.layer-disabled input[type="checkbox"] {
+        cursor: not-allowed;
+      }
+
       .layer-swatch {
         width: 22px;
         height: 14px;
@@ -2338,6 +2348,18 @@
         }
       }
       /*-END- Style for Feedback/Contribute Pop-up */
+
+      /*-START- Style for Notice Pop-up (reuses the Feedback Pop-up design) */
+      #noticePopup {
+        max-height: 100%;
+        overflow-y: auto;
+        outline: none;
+      }
+
+      #noticePopup p {
+        margin-bottom: 1rem;
+      }
+      /*-END- Style for Notice Pop-up */
     </style>
   </head>
   <body>
@@ -3882,6 +3904,14 @@
         STATE_GEOJSON_URL: "states.geojson",
         RESERVES_URL: "reserves.geojson",
 
+        // ── RESERVE LAYERS SWITCH (added 26 Dec 2026) ──────────────
+        // false = forest reserve layers are switched off and their files are never requested.
+        // true  = everything goes back to how it was before 26 Dec 2026.
+        // Affects: All Changes (Map) -> reserves.geojson and its search box;
+        //          Map (Explore) -> forest_jpsm, forest_others, forest_2012vs2022, forest_doe.
+        // Does not affect the 1977 layers. To find all related code, search SHOW_RESERVE_LAYERS.
+        SHOW_RESERVE_LAYERS: false,
+
         MAPBOX_TRACKER_BASEMAP_TOKEN:
           "pk.eyJ1IjoieWhscmVwb3J0ZXIiLCJhIjoiY21rdDB5MWZyMW5sdTNmb2ZzejdneWRsbyJ9.yMkXycg47C2hQG20mqKoAw",
         MAPBOX_TRACKER_BASEMAP_STYLE_URL:
@@ -5048,11 +5078,11 @@
 
         // Load GeoJSON overlay and reserves
         loadGeoJSON();
-        loadAllReserves();
+        if (CONFIG.SHOW_RESERVE_LAYERS) loadAllReserves();
 
-        // Add search control
+        // Add search control (it searches the reserves layer, so it needs that layer)
         const searchControl = new ReserveSearchControl();
-        searchControl.addTo(appState.map);
+        if (CONFIG.SHOW_RESERVE_LAYERS) searchControl.addTo(appState.map);
         appState.searchControl = searchControl;
 
         // Add boundary caveat notice above search box
@@ -5074,9 +5104,11 @@
         new BoundaryCaveatControl().addTo(appState.map);
 
         // Build search index once reserves data has loaded
-        loadReservesData().then(() => {
-          searchControl.buildIndex();
-        });
+        if (CONFIG.SHOW_RESERVE_LAYERS) {
+          loadReservesData().then(() => {
+            searchControl.buildIndex();
+          });
+        }
 
         // Set up reset button
         document
@@ -5259,6 +5291,8 @@
       }
 
       function showReservesForState(stateName) {
+        if (!CONFIG.SHOW_RESERVE_LAYERS) return Promise.resolve();
+
         // Remove existing reserves layer if it exists
         if (appState.reservesLayer) {
           appState.map.removeLayer(appState.reservesLayer);
@@ -6340,6 +6374,7 @@
 
         {
           id: "reserves-jpsm",
+          disabled: !CONFIG.SHOW_RESERVE_LAYERS,
           name: "Forest reserves (published around 2022)",
           type: "geojson",
           url: "forest_jpsm.geojson",
@@ -6357,6 +6392,7 @@
         },
         {
           id: "reserves-others",
+          disabled: !CONFIG.SHOW_RESERVE_LAYERS,
           name: "Forest reserves (published 2021 and after)",
           type: "geojson",
           url: "forest_others.geojson",
@@ -6374,6 +6410,7 @@
         },
         {
           id: "reserves-2012vs2022",
+          disabled: !CONFIG.SHOW_RESERVE_LAYERS,
           name: "Forest reserves (2012 vs 2022)",
           type: "geojson",
           url: "forest_2012vs2022.geojson",
@@ -6391,6 +6428,7 @@
         },
         {
           id: "reserves-2012",
+          disabled: !CONFIG.SHOW_RESERVE_LAYERS,
           name: "Forest reserves (2008-2012?)",
           type: "geojson",
           url: "forest_doe.geojson",
@@ -6789,7 +6827,11 @@
           const checkbox = document.createElement("input");
           checkbox.type = "checkbox";
           checkbox.id = "layer-toggle-" + def.id;
-          checkbox.checked = def.defaultOn;
+          checkbox.checked = def.defaultOn && !def.disabled;
+          if (def.disabled) {
+            checkbox.disabled = true;
+            row.classList.add("layer-disabled");
+          }
 
           // Colour swatch
           const swatch = document.createElement("div");
@@ -6843,7 +6885,8 @@
           itemWrapper.appendChild(infoPopup);
           container.appendChild(itemWrapper);
 
-          // Load the layer
+          // Load the layer (disabled layers are never requested)
+          if (def.disabled) return;
           if (def.type === "geojson") {
             loadMap2GeoJSONLayer(def);
           } else if (def.type === "tile") {
@@ -6904,6 +6947,88 @@
           }
         }, 100);
       });
+    </script>
+
+    <!-- Notice Pop-up: removal of forest reserve layers (added 26 Dec 2026) -->
+    <div class="feedback-popup-overlay" id="noticePopupOverlay">
+      <div
+        class="feedback-popup"
+        id="noticePopup"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="noticePopupTitle"
+        tabindex="-1"
+      >
+        <button
+          class="feedback-popup-close"
+          id="noticePopupClose"
+          aria-label="Close"
+        >
+          &times;
+        </button>
+        <h3 id="noticePopupTitle">
+          26 Dec 2026: Temporary removal of forest reserve layers.
+        </h3>
+        <p>
+          This platform had forest reserve layers (circa 2008 and 2022) that
+          were downloaded from public-facing webservers of the Dept of
+          Environment and Dept Forestry Peninsular Malaysia.
+        </p>
+        <p>
+          In September and December 2026, the Dept Forestry requested that I
+          remove these layers; they claimed that these layers are "restricted"
+          information under the Official Secrets Act.
+        </p>
+        <p>
+          In response, I have temporarily removed the forest reserve layers as
+          requested. I am seeking to discuss possible solutions with government
+          agencies, and work on alternative ways that would allow public access
+          of said information.
+          <br />
+          - Law Yao Hua
+        </p>
+        <div class="feedback-popup-actions">
+          <button class="feedback-popup-cta" id="noticePopupOk">Close</button>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        // true = show the notice every time the website loads. false = never show it.
+        const SHOW_NOTICE_POPUP = true;
+        if (!SHOW_NOTICE_POPUP) return;
+
+        const overlay = document.getElementById("noticePopupOverlay");
+
+        function hideNotice() {
+          overlay.classList.remove("visible");
+        }
+
+        document
+          .getElementById("noticePopupClose")
+          .addEventListener("click", hideNotice);
+        document
+          .getElementById("noticePopupOk")
+          .addEventListener("click", hideNotice);
+        overlay.addEventListener("click", function (e) {
+          if (e.target === overlay) hideNotice();
+        });
+        // Runs before the Feedback Pop-up's own Escape handler, so that closing
+        // this notice doesn't also mark the Feedback Pop-up as dismissed.
+        window.addEventListener(
+          "keydown",
+          function (e) {
+            if (e.key === "Escape" && overlay.classList.contains("visible")) {
+              e.stopPropagation();
+              hideNotice();
+            }
+          },
+          true,
+        );
+
+        overlay.classList.add("visible");
+        document.getElementById("noticePopup").focus({ preventScroll: true });
+      })();
     </script>
 
     <!-- Feedback / Contribute Pop-up -->
@@ -6977,8 +7102,14 @@
 
         window.addEventListener("load", function () {
           if (sessionStorage.getItem(STORAGE_KEY)) return;
-          setTimeout(function () {
+          setTimeout(function showFeedbackPopup() {
             if (sessionStorage.getItem(STORAGE_KEY)) return;
+            // If the Notice Pop-up is still open, wait and try again later
+            const notice = document.getElementById("noticePopupOverlay");
+            if (notice && notice.classList.contains("visible")) {
+              setTimeout(showFeedbackPopup, POPUP_DELAY_MS);
+              return;
+            }
             const overlay = document.getElementById("feedbackPopupOverlay");
             if (overlay) overlay.classList.add("visible");
           }, POPUP_DELAY_MS);
